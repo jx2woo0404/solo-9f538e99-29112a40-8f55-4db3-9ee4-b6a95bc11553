@@ -2,6 +2,10 @@
 
 用法: python scripts/demo_interleaved.py [--base http://127.0.0.1:8000]
 
+前置条件：当前 ConfigMap 仍为可变（普通发版可用）。对象一旦通过
+POST /configmap/immutable 设为不可变，普通发版会被拒绝，请改用
+scripts/demo_immutable.py 的同名替换流程，或换一个全新 DATA_DIR 重跑本脚本。
+
 场景A 交错换版：两个键同时改，sub-single 候选暂缓就绪 25s（占住全场唯一
        额外名额），断言 sub-pair 不等名额、先杀旧再开新，换完两台；
        全程每组都有就绪进程接单，全场额外进程 <= 1。
@@ -60,7 +64,7 @@ async def scenario_a(c: httpx.AsyncClient, base: str) -> None:
     before = await groups(c, base)
     dir_pids_before = {m["pid"] for m in live_members(before["groups"]["dir-main"])}
     single_id_before = live_members(before["groups"]["sub-single"])[0]["id"]
-    ver = (await cm(c, base))["version"]
+    ver = (await cm(c, base))["generation"]
     old_greeting = (await call(c, base, "sub-single"))["values_read_by_process"]["greeting.txt"]
     new_greeting, new_features = f"hello v{ver + 1}", f"feature=on v{ver + 1}"
 
@@ -125,7 +129,7 @@ async def scenario_a(c: httpx.AsyncClient, base: str) -> None:
 
 async def scenario_b(c: httpx.AsyncClient, base: str) -> None:
     print("\n=== 场景B：单副本候选启动失败 -> 旧进程继续服务，释放名额后重试 ===")
-    ver = (await cm(c, base))["version"]
+    ver = (await cm(c, base))["generation"]
     old_greeting = (await call(c, base, "sub-single"))["values_read_by_process"]["greeting.txt"]
     new_greeting = f"hello v{ver + 1}"
     pub = (await c.post(f"{base}/configmap/publish", json={
@@ -163,7 +167,7 @@ async def scenario_c(c: httpx.AsyncClient, base: str) -> None:
     print("\n=== 场景C：subPath 只在所挂键正文变更时重建 ===")
     before = await groups(c, base)
     single_ids = {m["id"] for m in live_members(before["groups"]["sub-single"])}
-    ver = (await cm(c, base))["version"]
+    ver = (await cm(c, base))["generation"]
     pub = (await c.post(f"{base}/configmap/publish", json={
         "changes": {"features.txt": f"feature=on v{ver + 1}"},
     })).json()
@@ -187,6 +191,11 @@ async def main() -> None:
     args = ap.parse_args()
     async with httpx.AsyncClient(timeout=10) as c:
         await wait_ready(c, args.base, timeout=40)
+        cm = (await c.get(f"{args.base}/configmap")).json()
+        if cm.get("immutable"):
+            print("当前 ConfigMap 不可变（immutable=true），普通发版会被拒绝。")
+            print("请改用 scripts/demo_immutable.py，或用全新 DATA_DIR 重启控制器后重跑。")
+            sys.exit(2)
         print("初始状态就绪：", json.dumps(
             {k: {"ready": v["ready"], "desired": v["desired"]}
              for k, v in (await groups(c, args.base))["groups"].items()}, ensure_ascii=False))

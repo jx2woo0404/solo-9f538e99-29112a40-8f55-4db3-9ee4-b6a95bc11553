@@ -7,7 +7,7 @@ services:
     environment:
       DATA_DIR: /data
       PORT_BASE: "9100"  # 样例进程端口段（容器内部回环，无需对外暴露）
-      DIR_REPLICAS: "1"
+      DIR_REPLICAS: "2"  # 目录组预置两台（可停一台触发补位）
     volumes:
       - rollout-data:/data
     restart: unless-stopped

@@ -5,6 +5,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
+COPY scripts/ ./scripts/
 
 # 数据卷：配置、subPath 快照、样例进程日志都写在这里
 ENV DATA_DIR=/data \
